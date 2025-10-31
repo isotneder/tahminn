@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gemini'ın 20 Soru Oyunu</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@google/genai/dist/genai.min.js"></script>
+
+    <style>
+        /* CSS Başlangıcı */
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f4f9;
+            color: #333;
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        #game-container {
+            background-color: #fff;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.2);
+            width: 100%;
+            max-width: 600px;
+            text-align: center;
+        }
+
+        h1 {
+            color: #3a7bd5; 
+            margin-bottom: 5px;
+        }
+
+        #intro-text {
+            margin-bottom: 25px;
+            line-height: 1.5;
+        }
+
+        #question-area {
+            margin-top: 25px;
+            padding: 20px;
+            background-color: #e0f7fa; 
+            border-radius: 8px;
+            border-left: 5px solid #00bcd4;
+        }
+
+        #question-text {
+            font-size: 1.2em;
+            font-weight: bold;
+            color: #005a6e;
+            margin-bottom: 20px !important;
+            min-height: 30px; 
+        }
+
+        #buttons button {
+            padding: 10px 20px;
+            margin: 0 10px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 1em;
+            transition: background-color 0.3s;
+            font-weight: bold;
+        }
+
+        #yes-btn {
+            background-color: #4CAF50;
+            color: white;
+        }
+
+        #yes-btn:hover {
+            background-color: #45a049;
+        }
+
+        #no-btn {
+            background-color: #f44336;
+            color: white;
+        }
+
+        #no-btn:hover {
+            background-color: #da190b;
+        }
+
+        #history {
+            margin-top: 30px;
+            text-align: left;
+        }
+
+        #history h2 {
+            border-bottom: 2px solid #ddd;
+            padding-bottom: 5px;
+            color: #555;
+        }
+
+        #history-list {
+            list-style-type: none;
+            padding: 0;
+            max-height: 250px;
+            overflow-y: auto;
+            border: 1px solid #eee;
+            padding: 10px;
+            border-radius: 5px;
+        }
+
+        #history-list li {
+            padding: 5px 0;
+            border-bottom: 1px dashed #eee;
+            font-style: italic;
+        }
+        #history-list li:last-child {
+            border-bottom: none;
+        }
+        /* CSS Sonu */
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <h1>🔮 Gemini'ın 20 Soru Asistanı</h1>
+        <p id="intro-text">Aklından bir nesne, yer, hayvan veya kişi tut. Ben 20 soru içinde onu tahmin etmeye çalışacağım!</p>
+        
+        <div id="question-area">
+            <p id="question-text">Oyuna başlamak için Hazır mısın?</p>
+            <div id="buttons">
+                <button id="yes-btn">Başla</button>
+                <button id="no-btn">Şimdi Değil</button>
+            </div>
+        </div>
+        
+        <div id="history">
+            <h2>Soru Geçmişi:</h2>
+            <ul id="history-list">
+                </ul>
+        </div>
+    </div>
+    
+    <script>
+        // JavaScript Başlangıcı
+        
+        // ** API ANAHTARI - SADECE TEST AMAÇLI KULLANIN **
+        const GEMINI_API_KEY = "AIzaSyB8R8BoTTR7fDRU2BGWY1XXIlS91tIFOsY"; 
+
+        // HTML Elementleri
+        const questionText = document.getElementById('question-text');
+        const yesButton = document.getElementById('yes-btn');
+        const noButton = document.getElementById('no-btn');
+        const historyList = document.getElementById('history-list');
+
+        // Oyun Durumu Değişkenleri
+        let questionCount = 0;
+        const MAX_QUESTIONS = 20;
+        let isGameActive = false;
+        let chat; 
+        let ai;   
+
+        // Uygulama Başlangıcında SDK'yı başlatma (DOMContentLoaded ile senkronizasyon için)
+        function initializeAI() {
+            // SDK yüklendikten sonra 'GoogleGenAI' var mı kontrol et
+            if (typeof GoogleGenAI === 'undefined') {
+                console.error("SDK YÜKLEME BAŞARISIZ: GoogleGenAI bulunamadı.");
+                questionText.textContent = "HATA: Gemini SDK yüklenemedi. Lütfen internet bağlantınızı kontrol edin.";
+                return false;
+            }
+            try {
+                ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
+                return true;
+            } catch (e) {
+                console.error("AI Başlatma Hatası:", e);
+                questionText.textContent = "HATA: API anahtarı ile başlatılamadı. Anahtarı kontrol edin.";
+                return false;
+            }
+        }
+
+        // Tüm HTML ve SDK yüklendikten sonra JavaScript'i başlat
+        document.addEventListener('DOMContentLoaded', () => {
+            if (!initializeAI()) {
+                yesButton.textContent = "Hata Oluştu";
+                noButton.style.display = 'none';
+            } else {
+                // Başlatma başarılıysa, butonların olay dinleyicilerini ayarla
+                yesButton.onclick = startGame;
+                noButton.onclick = () => alert("Oyuna başlamak için 'Başla' düğmesine tıklayın!");
+            }
+        });
+
+
+        // -------------------------
+        // Başlatma ve Sıfırlama
+        // -------------------------
+
+        function startGame() {
+            if (!ai) return; 
+
+            isGameActive = true;
+            questionCount = 0;
+            historyList.innerHTML = '';
+            
+            chat = ai.chats.create({ model: "gemini-2.5-flash" }); 
+            
+            questionText.textContent = "Gemini düşünüyor ve ilk soruyu hazırlıyor...";
+
+            // Gemini'ya oyunun kurallarını öğreten talimat
+            const initialInstruction = "20 Soru oynayacağız. Ben aklımdan bir nesne tuttum. Sen, sadece Evet/Hayır ile cevaplayabileceğim sorular sormak zorundasın. Her yeni soru sorduğunda, önceki cevapları hesaba kat ve olası seçenekleri daralt. Asla benden başka bir şey isteme. Sadece sorular sor. Cevaplarımı tutarlı bir şekilde analiz et. İlk soruyu sor.";
+            
+            getNewQuestion(initialInstruction);
+            
+            yesButton.textContent = "Evet";
+            noButton.textContent = "Hayır";
+            noButton.style.display = 'inline-block';
+            
+            yesButton.onclick = () => handleAnswer('Evet');
+            noButton.onclick = () => handleAnswer('Hayır');
+        }
+
+        // -------------------------
+        // Gemini İletişimi
+        // -------------------------
+
+        async function getNewQuestion(userMessage) {
+            if (!isGameActive && questionCount > 0) return;
+
+            questionText.textContent = "Gemini düşünüyor ve yeni soruyu hazırlıyor...";
+            yesButton.disabled = true;
+            noButton.disabled = true;
+            
+            try {
+                const response = await chat.sendMessage({
+                    message: userMessage,
+                });
+
+                let geminiQuestion = response.text.trim();
+                
+                // Soru sayısını ve geçmişi güncelle
+                if (questionCount === 0) {
+                    questionCount++; 
+                } else if (isGameActive) {
+                    questionCount++;
+                    updateHistory(`👤 Cevap: ${userMessage}`);
+                }
+                
+                // Tahmin durumunu kontrol et
+                if (geminiQuestion.toLowerCase().includes("aklınızdaki şey")) {
+                    endGame(true, geminiQuestion);
+                    return;
+                }
+
+                // Normal soru akışı
+                questionText.textContent = geminiQuestion;
+                
+                yesButton.disabled = false;
+                noButton.disabled = false;
+                
+                
+                // Soruyu geçmişe ekle
+                updateHistory(`🤖 Soru ${questionCount}: ${geminiQuestion}`);
+
+                // 20 soru limitini kontrol et
+                if (questionCount >= MAX_QUESTIONS) {
+                    endGame(false, "Gemini 20 soruyu doldurdu ama bilemedi!");
+                }
+
+            } catch (error) {
+                console.error("Gemini API hatası:", error);
+                questionText.textContent = "API ile iletişimde bir sorun oluştu. (Lütfen konsolu kontrol edin.)";
+                yesButton.disabled = false;
+                noButton.disabled = false;
+            }
+        }
+
+        // -------------------------
+        // Cevap İşleme ve Diğer Fonksiyonlar
+        // -------------------------
+
+        function handleAnswer(answer) {
+            if (!isGameActive) return;
+            getNewQuestion(answer);
+        }
+
+        function endGame(guessed, finalMessage) {
+            isGameActive = false;
+            
+            if (guessed) {
+                questionText.textContent = `🎉 TEBRİKLER! ${finalMessage} ${questionCount}. soruda bildim!`;
+                questionText.style.color = '#4CAF50';
+            } else {
+                questionText.textContent = `😭 Üzgünüm, 20 soruda bilemedim. Aklınızdaki neydi?`;
+                questionText.style.color = '#f44336';
+            }
+            
+            yesButton.textContent = "Tekrar Oyna";
+            noButton.style.display = 'none'; 
+            yesButton.onclick = startGame;
+            
+            if (!guessed) {
+                setTimeout(() => {
+                    const secret = prompt("Lütfen aklınızdaki nesnenin ne olduğunu girin:");
+                    if (secret && chat) {
+                        chat.sendMessage({ message: `Aklımdaki nesne şuydu: ${secret}. Bu bilgiyi gelecekteki oyunlar için kullan.` });
+                    }
+                }, 500);
+            }
+        }
+
+        function updateHistory(message) {
+            const listItem = document.createElement('li');
+            listItem.textContent = message;
+            historyList.appendChild(listItem);
+            historyList.scrollTop = historyList.scrollHeight;
+        }
+        // JavaScript Sonu
+    </script>
+</body>
+</html>
